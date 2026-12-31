@@ -1,6 +1,9 @@
 """Pure formatting helpers for terminal rendering."""
 
+from collections.abc import Sequence
+
 _IEC_UNITS = ("B", "KiB", "MiB", "GiB", "TiB", "PiB")
+_SPARK_BLOCKS = "▁▂▃▄▅▆▇█"
 
 
 def format_bytes(num_bytes: int | float) -> str:
@@ -49,8 +52,37 @@ def truncate_text(text: str, max_len: int) -> str:
     return f"{text[: max_len - 3]}..."
 
 
-def make_bar(percent: float, width: int = 16) -> str:
-    """Render a simple ASCII/Unicode progress bar for plain/compact contexts."""
+def make_bar(percent: float, width: int = 16, *, ascii_only: bool = True) -> str:
+    """Render a progress bar using ASCII `[#--]` or Unicode block `█░` characters."""
     clamped = max(0.0, min(100.0, percent))
     filled = round((clamped / 100.0) * width)
-    return f"[{'#' * filled}{'-' * (width - filled)}]"
+    if ascii_only:
+        return f"[{'#' * filled}{'-' * (width - filled)}]"
+    return f"{'█' * filled}{'░' * (width - filled)}"
+
+
+def make_sparkline(
+    values: Sequence[float],
+    width: int = 24,
+    max_value: float | None = None,
+) -> str:
+    """Render a compact Unicode block sparkline (`▁▂▃▄▅▆▇█`) of fixed width."""
+    if width <= 0:
+        return ""
+    recent = list(values)[-width:]
+    if not recent:
+        return "▁" * width
+
+    peak = max_value if max_value is not None else max(recent)
+    if peak <= 0.0:
+        chars = ["▁"] * len(recent)
+    else:
+        levels = len(_SPARK_BLOCKS) - 1
+        chars = [
+            _SPARK_BLOCKS[min(levels, max(0, round((max(0.0, v) / peak) * levels)))] for v in recent
+        ]
+
+    pad = width - len(chars)
+    if pad > 0:
+        return (" " * pad) + "".join(chars)
+    return "".join(chars)

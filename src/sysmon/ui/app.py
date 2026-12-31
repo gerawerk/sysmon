@@ -9,9 +9,17 @@ from rich.live import Live
 from sysmon.collectors import SystemCollector
 from sysmon.config import AppConfig, UIState
 from sysmon.engine.delta import MetricsEngine
+from sysmon.models import SystemSnapshot
 from sysmon.ui.console import create_console
 from sysmon.ui.input import KeyReader
 from sysmon.ui.layout import render_snapshot
+
+
+def _record_history(state: UIState, snapshot: SystemSnapshot) -> None:
+    """Append latest CPU and aggregate network rates to sparkline buffers."""
+    state.cpu_history.append(snapshot.cpu_total.total_percent)
+    state.net_rx_history.append(sum(n.rx_bytes_per_sec for n in snapshot.network))
+    state.net_tx_history.append(sum(n.tx_bytes_per_sec for n in snapshot.network))
 
 
 def _handle_key(key: str, state: UIState, stop_event: threading.Event) -> bool:
@@ -30,6 +38,9 @@ def _handle_key(key: str, state: UIState, stop_event: threading.Event) -> bool:
         return True
     if key in ("t", "T"):
         state.show_per_core = not state.show_per_core
+        return True
+    if key in ("n", "N"):
+        state.show_inactive_net = not state.show_inactive_net
         return True
     if key in ("+", "="):
         state.interval = max(0.2, round(state.interval - 0.2, 1))
@@ -59,16 +70,31 @@ def run_tui(
     if stop_event.wait(priming_delay):
         return 0
     snapshot = engine.update(collector.sample())
+    _record_history(state, snapshot)
 
     interactive = (not config.once) and sys.stdout.isatty() and sys.stdin.isatty()
     if not interactive:
-        console.print(render_snapshot(snapshot, state, interactive=False, no_color=config.no_color))
+        console.print(
+            render_snapshot(
+                snapshot,
+                state,
+                interactive=False,
+                no_color=config.no_color,
+                width=console.size.width,
+            )
+        )
         return 0
 
     with (
         KeyReader() as key_reader,
         Live(
-            render_snapshot(snapshot, state, interactive=True, no_color=config.no_color),
+            render_snapshot(
+                snapshot,
+                state,
+                interactive=True,
+                no_color=config.no_color,
+                width=console.size.width,
+            ),
             console=console,
             screen=True,
             auto_refresh=False,
@@ -88,6 +114,7 @@ def run_tui(
                             state,
                             interactive=True,
                             no_color=config.no_color,
+                            width=console.size.width,
                         ),
                         refresh=True,
                     )
@@ -97,12 +124,14 @@ def run_tui(
 
             if not state.paused:
                 snapshot = engine.update(collector.sample())
+                _record_history(state, snapshot)
                 live.update(
                     render_snapshot(
                         snapshot,
                         state,
                         interactive=True,
                         no_color=config.no_color,
+                        width=console.size.width,
                     ),
                     refresh=True,
                 )

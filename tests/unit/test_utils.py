@@ -8,6 +8,7 @@ from sysmon.utils.formatters import (
     format_percent,
     format_rate,
     make_bar,
+    make_sparkline,
     truncate_text,
 )
 from sysmon.utils.procfs import (
@@ -49,8 +50,13 @@ def test_truncate_text_and_make_bar() -> None:
     assert truncate_text("hello", 2) == "he"
     assert truncate_text("hello", 0) == ""
     assert make_bar(50.0, width=10) == "[#####-----]"
+    assert make_bar(50.0, width=4, ascii_only=False) == "██░░"
     assert make_bar(150.0, width=4) == "[####]"
     assert make_bar(-10.0, width=4) == "[----]"
+
+    assert make_sparkline([], width=5) == "▁▁▁▁▁"
+    assert make_sparkline([0.0, 50.0, 100.0], width=5, max_value=100.0) == "  ▁▅█"
+    assert make_sparkline([0.0, 0.0], width=2) == "▁▁"
 
 
 def test_procfs_helpers(tmp_path: Path) -> None:
